@@ -31,7 +31,7 @@ jobs:
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            PRODUCT_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC \
+            PRODUCT_BUNDLE_IDENTIFIER=jingcaikang \
             -derivedDataPath build/source
 
       - name: Package IPA
