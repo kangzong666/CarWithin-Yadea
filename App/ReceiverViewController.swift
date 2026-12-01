@@ -3694,7 +3694,7 @@ extension ReceiverViewController {
                 SettingsSection([.view(self.aboutIdentityCard())]),
                 SettingsSection(CWL("声明"), [
                     .guide(CWL("关于本版本"), icon: ("doc.text.fill", .systemGray),
-                           CWL("本应用由精彩康基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
+                           CWL("本应用由精彩康（抖音：精彩看）基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
                 ]),
                 SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
             ]
