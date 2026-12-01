@@ -2,6 +2,8 @@ import UIKit
 import SwiftUI
 import Combine
 import AVKit
+import AVFoundation
+import MediaPlayer
 import Network
 import NetworkExtension
 import CoreLocation
@@ -213,6 +215,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var instrumentAutoStartProbing = false
     private var instrumentAutoStartSuppressed: String?
     private var instrumentAutoStartGeneration = UUID()
+    private let handlebarControlSwitch = UISwitch()
+    private var handlebarListenersInstalled = false
+    private var volumeObservation: NSKeyValueObservation?
+    private var lastSystemVolume: Float = -1
+    private var pendingSelectWork: DispatchWorkItem?
+    private var lastPlayPauseAt = -Double.infinity
 
     /// 春风 5 寸 / 6.2 寸共用地址与端口，只有画面规格不同。
     private var cfmotoProfile: CfmotoProfile? {
@@ -1916,10 +1924,19 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: task)
     }
     private func instrumentAutoStartEndpoint() -> (local: String, target: String, key: String)? {
-        guard outputMode.cfmoto, let local = ReceiverConfiguration.wifiIPv4Address() else { return nil }
-        let typed = cfmotoAddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard let target = typed.isEmpty ? PxcConnection.gateway(for: local) : typed else { return nil }
-        return (local, target, "\(outputMode.rawValue):\(local):\(target)")
+        guard let local = ReceiverConfiguration.wifiIPv4Address() else { return nil }
+        if outputMode.cfmoto {
+            let typed = cfmotoAddressField.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard let target = typed.isEmpty ? PxcConnection.gateway(for: local) : typed else { return nil }
+            return (local, target, "\(outputMode.rawValue):\(local):\(target)")
+        }
+        if let profile = outputMode.motorcycleProfile, profile.transport == .erya {
+            let typed = (motorcycleAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let target = typed.isEmpty ? profile.defaultAddress : typed
+            guard !target.isEmpty else { return nil }
+            return (local, target, "erya-\(profile.rawValue):\(local):\(target)")
+        }
+        return nil
     }
     @objc private func instrumentAutoStartChanged() {
         UserDefaults.standard.set(instrumentAutoStartSwitch.isOn, forKey: "experimentalInstrumentAutoStart")
@@ -1937,6 +1954,84 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self?.probeInstrumentAutoStart()
         }
     }
+
+    // MARK: 车把按键控制（雅迪 erya）：长按上下改音量 → 上一项/下一项（音量随即拨回）；
+    // OK 的播放/暂停信号 → 选择，双击 → 返回；短按上下切歌信号 → 上一曲/下一曲。
+    // 所有收到的信号都写入诊断日志，便于实车核对哪些信号真正到达 App。
+    @objc private func handlebarControlChanged() {
+        UserDefaults.standard.set(handlebarControlSwitch.isOn, forKey: "yadeaHandlebarControl")
+        if handlebarControlSwitch.isOn { installHandlebarListeners() }
+        log(handlebarControlSwitch.isOn ? CWL("车把按键控制已开启") : CWL("车把按键控制已关闭"))
+    }
+
+    private var handlebarActive: Bool {
+        handlebarControlSwitch.isOn && running && outputMode.motorcycleProfile?.transport == .erya
+    }
+
+    private func installHandlebarListeners() {
+        guard !handlebarListenersInstalled else { return }
+        handlebarListenersInstalled = true
+        lastSystemVolume = AVAudioSession.sharedInstance().outputVolume
+        volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume, options: []) { [weak self] session, _ in
+            guard let self else { return }
+            let newValue = session.outputVolume
+            let oldValue = self.lastSystemVolume
+            self.lastSystemVolume = newValue
+            guard self.handlebarActive, oldValue >= 0, newValue != oldValue else { return }
+            let up = newValue > oldValue
+            self.log("车把信号：音量 \(oldValue) → \(newValue)（\(up ? "长按上" : "长按下")），转\(up ? "上一项" : "下一项")，音量拨回")
+            self.receiver.press(up ? .knobPrevious : .knobNext)
+            self.restoreSystemVolume(oldValue)
+        }
+        let center = MPRemoteCommandCenter.shared()
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.handlebarPlayPause() ?? .commandFailed }
+        center.playCommand.addTarget { [weak self] _ in self?.handlebarPlayPause() ?? .commandFailed }
+        center.pauseCommand.addTarget { [weak self] _ in self?.handlebarPlayPause() ?? .commandFailed }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            guard let self, self.handlebarActive else { return .commandFailed }
+            self.log("车把信号：下一曲键，转下一曲")
+            self.receiver.press(.next)
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            guard let self, self.handlebarActive else { return .commandFailed }
+            self.log("车把信号：上一曲键，转上一曲")
+            self.receiver.press(.previous)
+            return .success
+        }
+    }
+
+    private func handlebarPlayPause() -> MPRemoteCommandHandlerStatus {
+        guard handlebarActive else { return .commandFailed }
+        let now = ProcessInfo.processInfo.systemUptime
+        let interval = now - lastPlayPauseAt
+        if interval < 0.08 { return .success } // 同一次按压被多个命令重复投递，只算一次
+        if interval < 0.45 {
+            pendingSelectWork?.cancel(); pendingSelectWork = nil
+            lastPlayPauseAt = -Double.infinity
+            log("车把信号：OK 双击，转返回")
+            receiver.press(.back)
+            return .success
+        }
+        lastPlayPauseAt = now
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.handlebarActive else { return }
+            self.log("车把信号：OK 单击，转选择")
+            self.receiver.press(.select)
+        }
+        pendingSelectWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        return .success
+    }
+
+    private func restoreSystemVolume(_ value: Float) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            let volumeView = MPVolumeView()
+            if let slider = volumeView.subviews.first(where: { $0 is UISlider }) as? UISlider {
+                slider.value = value
+            }
+        }
+    }
     private func probeInstrumentAutoStart() {
         guard instrumentAutoStartSwitch.isOn, !instrumentAutoStartProbing, !running, !waitingForNetwork,
               modeControl.selectedSegmentIndex == 1, identity != nil,
@@ -1949,8 +2044,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         guard (1...196).contains(Int(channelField.text ?? "") ?? 36) else { return }
         instrumentAutoStartProbing = true
         let generation = instrumentAutoStartGeneration
+        let isErya = outputMode.motorcycleProfile?.transport == .erya
+        let eryaPort = UInt16(eryaControlPortField.text ?? "") ?? 11113
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let verified = PxcAutoStartProbe.verify(localIP: endpoint.local, targetIP: endpoint.target)
+            let verified = isErya
+                ? EryaAutoStartProbe.verify(localIP: endpoint.local, targetIP: endpoint.target, port: eryaPort == 0 ? 11113 : eryaPort)
+                : PxcAutoStartProbe.verify(localIP: endpoint.local, targetIP: endpoint.target)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.instrumentAutoStartProbing = false
@@ -1960,7 +2059,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                       UIApplication.shared.applicationState == .active, self.presentedViewController == nil,
                       self.instrumentAutoStartEndpoint()?.key == endpoint.key else { return }
                 self.instrumentAutoStartSuppressed = endpoint.key
-                self.log("实验自动启动：已核对春风 PXC 探测应答，启动本机 CarPlay")
+                self.log(isErya ? "实验自动启动：雅迪仪表控制端口已连通，启动本机 CarPlay" : "实验自动启动：已核对春风 PXC 探测应答，启动本机 CarPlay")
                 self.toggleReceiver()
             }
         }
@@ -2239,6 +2338,9 @@ extension ReceiverViewController {
 
         instrumentAutoStartSwitch.isOn = UserDefaults.standard.bool(forKey: "experimentalInstrumentAutoStart")
         instrumentAutoStartSwitch.addTarget(self, action: #selector(instrumentAutoStartChanged), for: .valueChanged)
+        handlebarControlSwitch.isOn = UserDefaults.standard.object(forKey: "yadeaHandlebarControl") as? Bool ?? true
+        handlebarControlSwitch.addTarget(self, action: #selector(handlebarControlChanged), for: .valueChanged)
+        installHandlebarListeners()
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: "didApplyLeftHandDefaultV2") {
             defaults.set(false, forKey: "rightHandDrive"); defaults.set(true, forKey: "didApplyLeftHandDefaultV2")
@@ -3139,6 +3241,7 @@ extension ReceiverViewController {
                     rows.append(.field(CWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
                     rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
                     rows.append(.field(CWL("目标帧率 FPS"), eryaFPSField, placeholder: "10"))
+                    rows.append(.control(CWL("车把按键控制"), icon: ("gamecontroller.fill", .systemTeal), handlebarControlSwitch))
                 }
                 if profile.transport == .thinkerRide {
                     let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWL("尚未选择")
@@ -3469,8 +3572,8 @@ extension ReceiverViewController {
     }
 
     private func experimentSections() -> [SettingsSection] {
-        let automatic = SettingsSection(CWL("仪表自动启动（实验）"), footer: CWL("默认关闭。当前仅支持春风 5/6.2 寸：App 在前台、未运行且不在设置页面时，核对 PXC 投屏探测应答后启动。需先加入仪表 Wi-Fi 并填好本机 CarPlay 网络设置；不是后台唤醒。手动停止后，当前地址不再自动启动，可关闭再开启此开关重试。"), [
-            .control(CWL("检测到春风仪表自动启动"), icon: ("bolt.car.fill", .systemOrange), instrumentAutoStartSwitch)
+        let automatic = SettingsSection(CWL("仪表自动启动（实验）"), footer: CWL("默认关闭。支持春风 5/6.2 寸（核对 PXC 投屏探测应答）与雅迪 erya 仪表（核对控制端口连通）：App 在前台、未运行且不在设置页面时，核对仪表应答后启动。需先加入仪表 Wi-Fi 并填好本机 CarPlay 网络设置；不是后台唤醒。手动停止后，当前地址不再自动启动，可关闭再开启此开关重试。"), [
+            .control(CWL("检测到仪表自动启动"), icon: ("bolt.car.fill", .systemOrange), instrumentAutoStartSwitch)
         ])
         var sections = [automatic, SettingsSection(CWL("实验性功能"), footer: CWL("检查这台 iPhone 是否允许 App 发布本机 iAP2 配件端点（本机 CarPlay 的前提）。CarPlay 运行中不能测试。"), [
             .action(CWL("测试本机传输能力"), icon: ("checkmark.shield.fill", .systemPink), detail: { [unowned self] in self.statusLabel.text }) { [unowned self] in
