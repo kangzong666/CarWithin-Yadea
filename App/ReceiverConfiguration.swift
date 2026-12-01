@@ -42,6 +42,8 @@ struct ReceiverConfiguration {
     var motorcycleAddress: String?
     var eryaVideoPort: UInt16 = 11111
     var eryaControlPort: UInt16 = 11113
+    /// Erya JPEG 投屏目标帧率，用户可在输出设置里调（5–30），默认 10。
+    var eryaFPS: Int = 10
     var motorcycleBluetoothID: UUID?
     var ninebotAddress: String?
     var ninebotMode: NinebotOutput.Mode = .fiveInch

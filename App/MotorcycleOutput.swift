@@ -14,12 +14,12 @@ final class MotorcycleOutput {
     deinit { stop() }
 
     func start(localAddress: String, targetAddress: String, device: UUID?, profile: MotorcycleProfile,
-               eryaVideoPort: UInt16 = 11111, eryaControlPort: UInt16 = 11113,
+               eryaVideoPort: UInt16 = 11111, eryaControlPort: UInt16 = 11113, eryaFPS: Int = 10,
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
                requestKeyframe: @escaping () -> Void) {
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
-                           device: device, profile: profile, eryaVideoPort: eryaVideoPort, eryaControlPort: eryaControlPort,
+                           device: device, profile: profile, eryaVideoPort: eryaVideoPort, eryaControlPort: eryaControlPort, eryaFPS: eryaFPS,
                            onState: onState, onLog: onLog, requestKeyframe: requestKeyframe)
         session = next
         next.start()
@@ -57,6 +57,7 @@ final class MotorcycleOutput {
         private let erya: EryaConnection?
         private let eryaVideoPort: UInt16
         private let eryaControlPort: UInt16
+        private let sessionFPS: Int
         private let yunmo: YunmoConnection?
         private let thinker: ThinkerRideConnection?
         private let shouqu: ShouquConnection?
@@ -74,10 +75,11 @@ final class MotorcycleOutput {
         private var status = ""
 
         init(queue: DispatchQueue, localAddress: String, targetAddress: String, device: UUID?,
-             profile: MotorcycleProfile, eryaVideoPort: UInt16, eryaControlPort: UInt16, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
+             profile: MotorcycleProfile, eryaVideoPort: UInt16, eryaControlPort: UInt16, eryaFPS: Int, onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
              requestKeyframe: @escaping () -> Void) {
             self.queue = queue
             self.eryaVideoPort = eryaVideoPort; self.eryaControlPort = eryaControlPort
+            self.sessionFPS = profile.transport == .erya ? min(30, max(5, eryaFPS)) : profile.fps
             self.erya = profile.transport == .erya ? EryaConnection(log: onLog) : nil
             self.profile = profile
             self.encodeWidth = profile.width
@@ -112,7 +114,7 @@ final class MotorcycleOutput {
                         if !ready { Thread.sleep(forTimeInterval: 0.05); continue }
                         let remaining = nextFrame - ProcessInfo.processInfo.systemUptime
                         if remaining > 0 { Thread.sleep(forTimeInterval: min(remaining, 0.04)); continue }
-                        nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(profile.fps)
+                        nextFrame = ProcessInfo.processInfo.systemUptime + 1.0 / Double(sessionFPS)
                         guard active else { break }
                         if yunmo != nil || shouqu != nil || erya != nil {
                             try yunmo?.waitWritable(); try erya?.waitWritable()
@@ -129,7 +131,7 @@ final class MotorcycleOutput {
                             }
                             guard let jpeg else { continue }
                             try erya?.send(jpeg); try yunmo?.send(jpeg); try shouqu?.send(jpeg)
-                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(profile.fps) FPS")
+                            report("正在投屏 · \(encodeWidth)×\(encodeHeight) · JPEG · \(sessionFPS) FPS")
                             continue
                         }
                         let result = queue.sync { () -> H264EncodedFrame? in
@@ -243,7 +245,7 @@ final class MotorcycleOutput {
                 if encoder == nil {
                     guard now - lastCodecFailure >= 0.5 else { return nil }
                     encoder = try H264Encoder(width: encodeWidth, height: encodeHeight,
-                                              fps: profile.fps, bitrate: profile.width * profile.height * 3) { [weak self] result in
+                                              fps: sessionFPS, bitrate: profile.width * profile.height * 3) { [weak self] result in
                         guard let self else { return }
                         self.lock.withLock { self.encoded = result }
                     }

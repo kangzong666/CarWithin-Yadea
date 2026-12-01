@@ -196,6 +196,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let motorcycleAddressField = UITextField()
     private let eryaVideoPortField = UITextField()
     private let eryaControlPortField = UITextField()
+    private let eryaFPSField = UITextField()
     private var motorcycleLoadedAddressKey: String?
     private var motorcycleScanner: ThinkerRideBLE?
     private var motorcycleScanGeneration = 0
@@ -1311,6 +1312,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             if profile.transport == .erya {
                 config.eryaVideoPort = UInt16(eryaVideoPortField.text ?? "") ?? 0
                 config.eryaControlPort = UInt16(eryaControlPortField.text ?? "") ?? 0
+                config.eryaFPS = min(30, max(5, Int(eryaFPSField.text ?? "") ?? 10))
             }
             config.motorcycleAddress = (motorcycleAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             config.motorcycleBluetoothID = UserDefaults.standard.string(forKey: motorcycleBluetoothKey).flatMap(UUID.init(uuidString:))
@@ -2022,7 +2024,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         zeehoSEPlusCanvasControl.isEnabled = value
         zeehoSEPlusVideoModeControl.isEnabled = value
         motorcycleAddressField.isEnabled = value
-        eryaVideoPortField.isEnabled = value; eryaControlPortField.isEnabled = value
+        eryaVideoPortField.isEnabled = value; eryaControlPortField.isEnabled = value; eryaFPSField.isEnabled = value
         zeehoAE4iFrameRateControl.isEnabled = value
         zeehoAE4iBitrateControl.isEnabled = value
         zeehoAE4iEncodeProfileControl.isEnabled = value
@@ -2317,7 +2319,7 @@ extension ReceiverViewController {
         zeehoAE4iEncodeProfileControl.selectedSegmentIndex = ZeehoEncodeProfile.allCases.firstIndex(of: savedAE4iProfile) ?? 0
         zeehoAE4iEncodeProfileControl.addTarget(self, action: #selector(zeehoAE4iSettingsChanged), for: .valueChanged)
         zeehoSEPlusVideoModeControl.addTarget(self, action: #selector(zeehoVideoSettingsChanged), for: .valueChanged)
-        for field in [eryaVideoPortField, eryaControlPortField] {
+        for field in [eryaVideoPortField, eryaControlPortField, eryaFPSField] {
             field.keyboardType = .numberPad
             field.addTarget(self, action: #selector(saveMotorcycleAddress), for: .editingDidEnd)
         }
@@ -2359,7 +2361,7 @@ extension ReceiverViewController {
         }
         nameField.addTarget(self, action: #selector(receiverNameChanged), for: .editingDidEnd)
         channelField.keyboardType = .numberPad
-        [nameField, ipField, ssidField, passwordField, channelField, carLifeAddressField, tailingAddressField, ninebotAddressField, ninebot43AddressField, zeehoAddressField, zeehoSEPlusAddressField, cfmotoAddressField, motorcycleAddressField, eryaVideoPortField, eryaControlPortField, videoOutputPortField, secureVideoOutputPortField, httpsDomainField, httpsTokenField].forEach {
+        [nameField, ipField, ssidField, passwordField, channelField, carLifeAddressField, tailingAddressField, ninebotAddressField, ninebot43AddressField, zeehoAddressField, zeehoSEPlusAddressField, cfmotoAddressField, motorcycleAddressField, eryaVideoPortField, eryaControlPortField, eryaFPSField, videoOutputPortField, secureVideoOutputPortField, httpsDomainField, httpsTokenField].forEach {
             $0.returnKeyType = .done
             $0.addTarget($0, action: #selector(UIResponder.resignFirstResponder), for: .editingDidEndOnExit)
             if $0.inputAccessoryView == nil {
@@ -2418,6 +2420,7 @@ extension ReceiverViewController {
         motorcycleLoadedAddressKey = motorcycleAddressKey
         eryaVideoPortField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey + "-videoPort") ?? "11111"
         eryaControlPortField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey + "-controlPort") ?? "11113"
+        eryaFPSField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey + "-fps") ?? "10"
         motorcycleAddressField.text = UserDefaults.standard.string(forKey: motorcycleAddressKey) ?? outputMode.motorcycleProfile?.defaultAddress ?? ""
         updateMotorcycleStatus(CWL("新增车型待实测。"))
     }
@@ -2426,6 +2429,7 @@ extension ReceiverViewController {
         UserDefaults.standard.set(motorcycleAddressField.text ?? "", forKey: key)
         UserDefaults.standard.set(eryaVideoPortField.text ?? "", forKey: key + "-videoPort")
         UserDefaults.standard.set(eryaControlPortField.text ?? "", forKey: key + "-controlPort")
+        UserDefaults.standard.set(eryaFPSField.text ?? "", forKey: key + "-fps")
     }
     private func scanMotorcycleBluetooth() {
         guard !running, outputMode.motorcycleProfile?.transport == .thinkerRide else { return }
@@ -3134,6 +3138,8 @@ extension ReceiverViewController {
                 if profile.transport == .erya {
                     rows.append(.field(CWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
                     rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
+                    rows.append(.field(CWL("目标帧率 FPS"), eryaFPSField, placeholder: "10"))
+                    rows.append(.note(CWL("帧率越高越流畅，但仪表解码跟不上时会掉帧或花屏；不稳就往回调。范围 5–30，默认 10。")))
                 }
                 if profile.transport == .thinkerRide {
                     let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWL("尚未选择")

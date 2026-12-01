@@ -45,7 +45,7 @@ enum MotorcycleProfile: String, CaseIterable {
     var byteCatBLE: Bool { self == .kove450Rally }
     var detail: String {
         switch transport {
-        case .erya: return CWL("Erya · JPEG · 目标 10 FPS · 尺寸由仪表协商")
+        case .erya: return CWL("Erya · JPEG · 帧率可调（默认 10 FPS）· 尺寸由仪表协商")
         case .shouqu: return CWL("480×208 · JPEG · 目标 5 FPS · 仪表逐帧拉取")
         case .easyConn: return CWL("EasyConn / PXC · H.264 · 尺寸由仪表协商")
         case .yunmo: return CWL("Yunmo · JPEG · 目标 10 FPS · 尺寸由仪表协商")
