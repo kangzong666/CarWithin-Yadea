@@ -1,5 +1,8 @@
 name: Build unsigned IPA
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
@@ -44,3 +47,13 @@ jobs:
         with:
           name: CarWithin-Yadea-unsigned-ipa
           path: CarWithin-Yadea-unsigned.ipa
+
+      - name: Publish release with IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" CarWithin-Yadea-unsigned.ipa \
+            --title "CarWithin Yadea build ${GITHUB_RUN_NUMBER}" \
+            --notes "Unsigned IPA with Yadea 5/6/7 inch profiles. Sign with LCSign before installing." \
+          || gh release upload "$TAG" CarWithin-Yadea-unsigned.ipa --clobber
