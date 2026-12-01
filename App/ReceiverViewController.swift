@@ -2703,17 +2703,10 @@ extension ReceiverViewController {
 
     private func aboutLinks() -> [SettingsRow] {
         [
-            .externalLink(CWL("GitHub 项目"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
+            .externalLink(CWL("基于开源项目 CarWithin"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
                 UIApplication.shared.open(Self.projectURL)
             },
-            .page(CWL("抖音主页"), icon: ("music.note", .systemGray), detail: { "K77Z77" }) { [unowned self] in self.douyinCodePage() },
-            .action(CWL("检查更新"), icon: ("arrow.clockwise.circle.fill", .systemBlue), detail: { [unowned self] in
-                self.checkingForUpdates ? CWL("检查中…") : nil
-            }) { [unowned self] in self.checkForUpdates() },
-            .action(CWL("版本记录"), icon: ("clock.arrow.circlepath", .systemPurple)) { [unowned self] in
-                self.showVersionHistory()
-            },
-            .page(CWL("赞赏与支持"), icon: ("hands.sparkles.fill", .systemOrange)) { ContributionsViewController() }
+            .page(CWL("抖音主页"), icon: ("music.note", .systemGray), detail: { "K77Z77" }) { [unowned self] in self.douyinCodePage() }
         ]
     }
 
@@ -2908,12 +2901,6 @@ extension ReceiverViewController {
                     .control(CWL("画中画开启时机"), icon: ("pip.fill", .systemIndigo), pictureInPictureTiming)
                 ]),
                 SettingsSection(CWL("支持"), [
-                    .externalLink(CWL("关注作者"), icon: ("heart.fill", .systemRed), detail: CWL("抖音")) {
-                        UIApplication.shared.open(Self.authorURL)
-                    },
-                    .page(CWL("请我喝杯咖啡"), icon: ("cup.and.saucer.fill", .systemOrange)) {
-                        DeveloperSupportViewController()
-                    },
                     .page(CWL("诊断与实验"), icon: ("stethoscope", .systemTeal)) { [unowned self] in self.diagnosticsPage() },
                     .externalLink(CWL("反馈与建议"), icon: ("bubble.left.and.bubble.right.fill", .systemBlue)) {
                         UIApplication.shared.open(URL(string: "https://v.wjx.cn/vm/e5IX6eZ.aspx")!)
@@ -3723,7 +3710,7 @@ extension ReceiverViewController {
                     .guide(CWL("关于本版本"), icon: ("doc.text.fill", .systemGray),
                            CWL("本应用由精彩康（抖音号：K77Z77）基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
                 ]),
-                SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
+                SettingsSection(footer: "Copyright © 2026 精彩康", self.aboutLinks())
             ]
         }
     }
