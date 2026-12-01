@@ -219,12 +219,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let okDoubleWindowField = UITextField()
     private var keyMapButtons: [String: UIButton] = [:]
     private static let handlebarMappings: [(key: String, title: String, fallback: CarPlayControl)] = [
-        ("volumeUp", "长按 ▲", .knobPrevious),
-        ("volumeDown", "长按 ▼", .knobNext),
-        ("okSingle", "OK 单击", .select),
+        ("volumeUp", "长按 ▲", .previous),
+        ("volumeDown", "长按 ▼", .next),
+        ("okSingle", "OK 单击", .siri),
         ("okDouble", "OK 双击", .back),
-        ("trackPrevious", "短按 ▲", .previous),
-        ("trackNext", "短按 ▼", .next)
+        ("trackPrevious", "短按 ▲", .knobPrevious),
+        ("trackNext", "短按 ▼", .knobNext)
     ]
     private var handlebarListenersInstalled = false
     private var volumeObservation: NSKeyValueObservation?
@@ -1960,8 +1960,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         }
     }
 
-    // MARK: 车把按键控制（雅迪 erya）：长按上下改音量 → 上一项/下一项（音量随即拨回）；
-    // OK 的播放/暂停信号 → 选择，双击 → 返回；短按上下切歌信号 → 上一曲/下一曲。
+    // MARK: 车把按键控制（雅迪 erya）：默认映射（康总 2026-12-01 定）：长按上下（音量通道）→ 上一曲/下一曲（音量随即拨回）；
+    // OK 的播放/暂停信号单击 → Siri，双击 → 返回；短按上下切歌信号 → 上一项/下一项。六个信号均可在映射页改。
     // 所有收到的信号都写入诊断日志，便于实车核对哪些信号真正到达 App。
     @objc private func handlebarControlChanged() {
         UserDefaults.standard.set(handlebarControlSwitch.isOn, forKey: "yadeaHandlebarControl")
@@ -2057,7 +2057,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self.lastSystemVolume = newValue
             guard self.handlebarActive, oldValue >= 0, newValue != oldValue else { return }
             let up = newValue > oldValue
-            self.fireHandlebar(up ? "volumeUp" : "volumeDown", up ? "长按 ▲" : "长按 ▼", fallback: up ? .knobPrevious : .knobNext)
+            self.fireHandlebar(up ? "volumeUp" : "volumeDown", up ? "长按 ▲" : "长按 ▼", fallback: up ? .previous : .next)
             self.restoreSystemVolume(oldValue)
         }
         let center = MPRemoteCommandCenter.shared()
@@ -2066,12 +2066,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         center.pauseCommand.addTarget { [weak self] _ in self?.handlebarPlayPause() ?? .commandFailed }
         center.nextTrackCommand.addTarget { [weak self] _ in
             guard let self, self.handlebarActive else { return .commandFailed }
-            self.fireHandlebar("trackNext", "短按 ▼", fallback: .next)
+            self.fireHandlebar("trackNext", "短按 ▼", fallback: .knobNext)
             return .success
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
             guard let self, self.handlebarActive else { return .commandFailed }
-            self.fireHandlebar("trackPrevious", "短按 ▲", fallback: .previous)
+            self.fireHandlebar("trackPrevious", "短按 ▲", fallback: .knobPrevious)
             return .success
         }
     }
@@ -2090,7 +2090,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         lastPlayPauseAt = now
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.handlebarActive else { return }
-            self.fireHandlebar("okSingle", "OK 单击", fallback: .select)
+            self.fireHandlebar("okSingle", "OK 单击", fallback: .siri)
         }
         pendingSelectWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + okDoubleTapWindow, execute: work)
