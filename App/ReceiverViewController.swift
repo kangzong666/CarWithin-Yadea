@@ -216,6 +216,16 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var instrumentAutoStartSuppressed: String?
     private var instrumentAutoStartGeneration = UUID()
     private let handlebarControlSwitch = UISwitch()
+    private let okDoubleWindowField = UITextField()
+    private var keyMapButtons: [String: UIButton] = [:]
+    private static let handlebarMappings: [(key: String, title: String, fallback: CarPlayControl)] = [
+        ("volumeUp", "长按 ▲", .knobPrevious),
+        ("volumeDown", "长按 ▼", .knobNext),
+        ("okSingle", "OK 单击", .select),
+        ("okDouble", "OK 双击", .back),
+        ("trackPrevious", "短按 ▲", .previous),
+        ("trackNext", "短按 ▼", .next)
+    ]
     private var handlebarListenersInstalled = false
     private var volumeObservation: NSKeyValueObservation?
     private var lastSystemVolume: Float = -1
@@ -780,6 +790,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         videoSurface.onTouches = { [weak self] points in
             self?.receiver.touches(source: "local", points)
             self?.refreshFullscreenExitButton()
+        }
+        videoSurface.onThreeFingerDoubleTap = { [weak self] in
+            guard let self, fullscreenContainer != nil else { return }
+            log(CWL("三指双击：退出全屏"))
+            hideFullscreen()
         }
         receiver.onZeehoState = { [weak self] message in
             guard let self, self.running, self.outputMode.zeehoProfile != nil else { return }
@@ -1384,7 +1399,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             videoSurface.trailingAnchor.constraint(equalTo: container.trailingAnchor), videoSurface.topAnchor.constraint(equalTo: container.topAnchor),
             videoSurface.bottomAnchor.constraint(equalTo: container.bottomAnchor)]
         NSLayoutConstraint.activate(fullscreenConstraints)
-        if !sessionHasVehicleButton { addFullscreenExitButton(to: container) }
+        addFullscreenExitButton(to: container)
         navigationController?.setNavigationBarHidden(true, animated: false)
         setNeedsStatusBarAppearanceUpdate(); setNeedsUpdateOfHomeIndicatorAutoHidden()
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -1429,18 +1444,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
                 exit.alpha = 1
             }
         }
-        if let fullscreenFadeTimer {
-            fullscreenFadeTimer.fireDate = Date(timeIntervalSinceNow: 5)
-            return
-        }
-        let timer = Timer(timeInterval: 5, repeats: false) { [weak self, weak exit] _ in
-            self?.fullscreenFadeTimer = nil
-            UIView.animate(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                exit?.alpha = 0.3
-            }
-        }
-        fullscreenFadeTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        fullscreenFadeTimer?.invalidate()
+        fullscreenFadeTimer = nil
     }
 
     @objc private func hideFullscreen() {
@@ -1968,6 +1973,79 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         handlebarControlSwitch.isOn && running && outputMode.motorcycleProfile?.transport == .erya
     }
 
+    private func handlebarControl(for key: String, fallback: CarPlayControl) -> CarPlayControl? {
+        let raw = UserDefaults.standard.string(forKey: "yadeaKeyMap." + key)
+        if raw == "none" { return nil }
+        if let raw, let control = CarPlayControl(rawValue: raw) { return control }
+        return fallback
+    }
+
+    private func fireHandlebar(_ key: String, _ signalName: String, fallback: CarPlayControl) {
+        if let control = handlebarControl(for: key, fallback: fallback) {
+            log("车把信号：\(signalName)，执行\(control.title)")
+            receiver.press(control)
+        } else {
+            log("车把信号：\(signalName)，未映射动作")
+        }
+    }
+
+    private var okDoubleTapWindow: TimeInterval {
+        let ms = UserDefaults.standard.object(forKey: "yadeaOKDoubleWindow") as? Int ?? 450
+        return TimeInterval(min(max(ms, 200), 900)) / 1000
+    }
+
+    @objc private func okDoubleWindowChanged() {
+        let ms = Int(okDoubleWindowField.text ?? "") ?? 450
+        UserDefaults.standard.set(min(max(ms, 200), 900), forKey: "yadeaOKDoubleWindow")
+    }
+
+    private func keyMapButton(_ key: String, fallback: CarPlayControl) -> UIButton {
+        let button = UIButton(type: .system)
+        button.configuration = .bordered()
+        button.showsMenuAsPrimaryAction = true
+        keyMapButtons[key] = button
+        refreshKeyMapButton(button, key: key, fallback: fallback)
+        return button
+    }
+
+    private func refreshKeyMapButton(_ button: UIButton, key: String, fallback: CarPlayControl) {
+        let current = handlebarControl(for: key, fallback: fallback)
+        button.setTitle(current?.title ?? CWL("无动作"), for: .normal)
+        var actions = CarPlayControl.allCases.map { control in
+            UIAction(title: control.title, state: current == control ? .on : .off) { [weak self, weak button] _ in
+                UserDefaults.standard.set(control.rawValue, forKey: "yadeaKeyMap." + key)
+                if let self, let button { self.refreshKeyMapButton(button, key: key, fallback: fallback) }
+            }
+        }
+        actions.append(UIAction(title: CWL("无动作"), state: current == nil ? .on : .off) { [weak self, weak button] _ in
+            UserDefaults.standard.set("none", forKey: "yadeaKeyMap." + key)
+            if let self, let button { self.refreshKeyMapButton(button, key: key, fallback: fallback) }
+        })
+        button.menu = UIMenu(children: actions)
+    }
+
+    private func handlebarMappingPage() -> SettingsPageController {
+        okDoubleWindowField.text = String(UserDefaults.standard.object(forKey: "yadeaOKDoubleWindow") as? Int ?? 450)
+        return page(CWL("车把按键映射")) { [unowned self] in
+            [
+                SettingsSection(CWL("按键映射"), footer: CWL("左边是车把动作，右边是发给 CarPlay 的操作，改动立即生效。长按 ▲▼ 借用手机音量通道，执行后音量自动拨回；OK 与短按 ▲▼ 能否送达取决于仪表，实测时看诊断日志里的「车把信号」。"), Self.handlebarMappings.map { mapping in
+                    .control(CWL(mapping.title), icon: ("command", .systemIndigo), self.keyMapButton(mapping.key, fallback: mapping.fallback))
+                } + [.field(CWL("OK 双击间隔（毫秒）"), self.okDoubleWindowField, placeholder: "450")]),
+                SettingsSection([
+                    .action(CWL("恢复默认映射"), icon: ("arrow.counterclockwise", .systemGray)) { [unowned self] in
+                        for mapping in Self.handlebarMappings {
+                            UserDefaults.standard.removeObject(forKey: "yadeaKeyMap." + mapping.key)
+                            if let button = self.keyMapButtons[mapping.key] { self.refreshKeyMapButton(button, key: mapping.key, fallback: mapping.fallback) }
+                        }
+                        UserDefaults.standard.removeObject(forKey: "yadeaOKDoubleWindow")
+                        self.okDoubleWindowField.text = "450"
+                        self.log(CWL("车把映射已恢复默认"))
+                    }
+                ])
+            ]
+        }
+    }
+
     private func installHandlebarListeners() {
         guard !handlebarListenersInstalled else { return }
         handlebarListenersInstalled = true
@@ -1979,8 +2057,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             self.lastSystemVolume = newValue
             guard self.handlebarActive, oldValue >= 0, newValue != oldValue else { return }
             let up = newValue > oldValue
-            self.log("车把信号：音量 \(oldValue) → \(newValue)（\(up ? "长按上" : "长按下")），转\(up ? "上一项" : "下一项")，音量拨回")
-            self.receiver.press(up ? .knobPrevious : .knobNext)
+            self.fireHandlebar(up ? "volumeUp" : "volumeDown", up ? "长按 ▲" : "长按 ▼", fallback: up ? .knobPrevious : .knobNext)
             self.restoreSystemVolume(oldValue)
         }
         let center = MPRemoteCommandCenter.shared()
@@ -1989,14 +2066,12 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         center.pauseCommand.addTarget { [weak self] _ in self?.handlebarPlayPause() ?? .commandFailed }
         center.nextTrackCommand.addTarget { [weak self] _ in
             guard let self, self.handlebarActive else { return .commandFailed }
-            self.log("车把信号：下一曲键，转下一曲")
-            self.receiver.press(.next)
+            self.fireHandlebar("trackNext", "短按 ▼", fallback: .next)
             return .success
         }
         center.previousTrackCommand.addTarget { [weak self] _ in
             guard let self, self.handlebarActive else { return .commandFailed }
-            self.log("车把信号：上一曲键，转上一曲")
-            self.receiver.press(.previous)
+            self.fireHandlebar("trackPrevious", "短按 ▲", fallback: .previous)
             return .success
         }
     }
@@ -2006,21 +2081,19 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         let now = ProcessInfo.processInfo.systemUptime
         let interval = now - lastPlayPauseAt
         if interval < 0.08 { return .success } // 同一次按压被多个命令重复投递，只算一次
-        if interval < 0.45 {
+        if interval < okDoubleTapWindow {
             pendingSelectWork?.cancel(); pendingSelectWork = nil
             lastPlayPauseAt = -Double.infinity
-            log("车把信号：OK 双击，转返回")
-            receiver.press(.back)
+            fireHandlebar("okDouble", "OK 双击", fallback: .back)
             return .success
         }
         lastPlayPauseAt = now
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.handlebarActive else { return }
-            self.log("车把信号：OK 单击，转选择")
-            self.receiver.press(.select)
+            self.fireHandlebar("okSingle", "OK 单击", fallback: .select)
         }
         pendingSelectWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + okDoubleTapWindow, execute: work)
         return .success
     }
 
@@ -2425,6 +2498,8 @@ extension ReceiverViewController {
             field.keyboardType = .numberPad
             field.addTarget(self, action: #selector(saveMotorcycleAddress), for: .editingDidEnd)
         }
+        okDoubleWindowField.keyboardType = .numberPad
+        okDoubleWindowField.addTarget(self, action: #selector(okDoubleWindowChanged), for: .editingDidEnd)
         motorcycleAddressField.keyboardType = .decimalPad
         motorcycleAddressField.addTarget(self, action: #selector(saveMotorcycleAddress), for: .editingDidEnd)
         loadMotorcycleAddress()
@@ -2463,7 +2538,7 @@ extension ReceiverViewController {
         }
         nameField.addTarget(self, action: #selector(receiverNameChanged), for: .editingDidEnd)
         channelField.keyboardType = .numberPad
-        [nameField, ipField, ssidField, passwordField, channelField, carLifeAddressField, tailingAddressField, ninebotAddressField, ninebot43AddressField, zeehoAddressField, zeehoSEPlusAddressField, cfmotoAddressField, motorcycleAddressField, eryaVideoPortField, eryaControlPortField, eryaFPSField, videoOutputPortField, secureVideoOutputPortField, httpsDomainField, httpsTokenField].forEach {
+        [nameField, ipField, ssidField, passwordField, channelField, carLifeAddressField, tailingAddressField, ninebotAddressField, ninebot43AddressField, zeehoAddressField, zeehoSEPlusAddressField, cfmotoAddressField, motorcycleAddressField, eryaVideoPortField, eryaControlPortField, eryaFPSField, okDoubleWindowField, videoOutputPortField, secureVideoOutputPortField, httpsDomainField, httpsTokenField].forEach {
             $0.returnKeyType = .done
             $0.addTarget($0, action: #selector(UIResponder.resignFirstResponder), for: .editingDidEndOnExit)
             if $0.inputAccessoryView == nil {
@@ -2531,7 +2606,9 @@ extension ReceiverViewController {
         UserDefaults.standard.set(motorcycleAddressField.text ?? "", forKey: key)
         UserDefaults.standard.set(eryaVideoPortField.text ?? "", forKey: key + "-videoPort")
         UserDefaults.standard.set(eryaControlPortField.text ?? "", forKey: key + "-controlPort")
-        UserDefaults.standard.set(eryaFPSField.text ?? "", forKey: key + "-fps")
+        let fps = min(30, max(5, Int(eryaFPSField.text ?? "") ?? 10))
+        eryaFPSField.text = String(fps)
+        UserDefaults.standard.set(String(fps), forKey: key + "-fps")
     }
     private func scanMotorcycleBluetooth() {
         guard !running, outputMode.motorcycleProfile?.transport == .thinkerRide else { return }
@@ -3242,6 +3319,7 @@ extension ReceiverViewController {
                     rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
                     rows.append(.field(CWL("目标帧率 FPS"), eryaFPSField, placeholder: "10"))
                     rows.append(.control(CWL("车把按键控制"), icon: ("gamecontroller.fill", .systemTeal), handlebarControlSwitch))
+                    rows.append(.page(CWL("车把按键映射"), icon: ("command", .systemIndigo), detail: { CWL("可自定义") }) { [unowned self] in self.handlebarMappingPage() })
                 }
                 if profile.transport == .thinkerRide {
                     let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWL("尚未选择")
@@ -3614,6 +3692,10 @@ extension ReceiverViewController {
         page(CWL("关于")) { [unowned self] in
             [
                 SettingsSection([.view(self.aboutIdentityCard())]),
+                SettingsSection(CWL("声明"), [
+                    .guide(CWL("关于本版本"), icon: ("doc.text.fill", .systemGray),
+                           CWL("本应用由精彩康基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
+                ]),
                 SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
             ]
         }

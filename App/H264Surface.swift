@@ -250,21 +250,61 @@ final class H264Surface: UIView {
 
     /// Releases every finger, e.g. when the view leaves the screen mid-gesture.
     func releaseAllTouches() {
+        multiTouchSuppressed = false; threeFingerDownAt = nil; lastThreeFingerTapAt = nil
         guard !fingers.isEmpty else { return }
         fingers.removeAll(); onTouches?([])
     }
+
+    /// Fires on a three-finger double-tap, a local escape gesture. Three-or-more-finger
+    /// touches are never forwarded to CarPlay, so the gesture cannot tap anything there.
+    var onThreeFingerDoubleTap: (() -> Void)?
+    private var multiTouchSuppressed = false
+    private var threeFingerDownAt: Date?
+    private var lastThreeFingerTapAt: Date?
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
             fingers[ObjectIdentifier(touch)] = (nextFingerID, touch); nextFingerID = (nextFingerID + 1) & 0xff
         }
+        if fingers.count >= 3 {
+            if !multiTouchSuppressed {
+                multiTouchSuppressed = true
+                onTouches?([])
+            }
+            if threeFingerDownAt == nil { threeFingerDownAt = Date() }
+            return
+        }
         publish()
     }
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { publish() }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if multiTouchSuppressed { return }
+        publish()
+    }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }; publish()
+        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }; finishTouch()
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }; publish()
+        touches.forEach { fingers.removeValue(forKey: ObjectIdentifier($0)) }; finishTouch()
+    }
+
+    private func finishTouch() {
+        if multiTouchSuppressed {
+            guard fingers.isEmpty else { return }
+            multiTouchSuppressed = false
+            let now = Date()
+            if let downAt = threeFingerDownAt, now.timeIntervalSince(downAt) < 0.4 {
+                if let last = lastThreeFingerTapAt, now.timeIntervalSince(last) < 0.5 {
+                    lastThreeFingerTapAt = nil
+                    onThreeFingerDoubleTap?()
+                } else {
+                    lastThreeFingerTapAt = now
+                }
+            } else {
+                lastThreeFingerTapAt = nil
+            }
+            threeFingerDownAt = nil
+            return
+        }
+        publish()
     }
 }
