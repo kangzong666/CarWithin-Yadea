@@ -3139,7 +3139,6 @@ extension ReceiverViewController {
                     rows.append(.field(CWL("画面 TCP 端口"), eryaVideoPortField, placeholder: "11111"))
                     rows.append(.field(CWL("控制 TCP 端口"), eryaControlPortField, placeholder: "11113"))
                     rows.append(.field(CWL("目标帧率 FPS"), eryaFPSField, placeholder: "10"))
-                    rows.append(.note(CWL("帧率越高越流畅，但仪表解码跟不上时会掉帧或花屏；不稳就往回调。范围 5–30，默认 10。")))
                 }
                 if profile.transport == .thinkerRide {
                     let name = UserDefaults.standard.string(forKey: motorcycleBluetoothKey + "-name") ?? CWL("尚未选择")
