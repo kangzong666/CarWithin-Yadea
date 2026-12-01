@@ -2706,6 +2706,7 @@ extension ReceiverViewController {
             .externalLink(CWL("GitHub 项目"), icon: ("chevron.left.forwardslash.chevron.right", .systemIndigo)) {
                 UIApplication.shared.open(Self.projectURL)
             },
+            .page(CWL("抖音主页"), icon: ("music.note", .systemGray), detail: { "K77Z77" }) { [unowned self] in self.douyinCodePage() },
             .action(CWL("检查更新"), icon: ("arrow.clockwise.circle.fill", .systemBlue), detail: { [unowned self] in
                 self.checkingForUpdates ? CWL("检查中…") : nil
             }) { [unowned self] in self.checkForUpdates() },
@@ -2714,6 +2715,32 @@ extension ReceiverViewController {
             },
             .page(CWL("赞赏与支持"), icon: ("hands.sparkles.fill", .systemOrange)) { ContributionsViewController() }
         ]
+    }
+
+    private func douyinCodePage() -> SettingsPageController {
+        page(CWL("抖音主页")) { [unowned self] in
+            [
+                SettingsSection(footer: CWL("保存图片后打开抖音扫一扫，或直接搜索抖音号 K77Z77。"), [
+                    .view(self.douyinCodeView())
+                ])
+            ]
+        }
+    }
+
+    private func douyinCodeView() -> UIView {
+        let container = UIView()
+        let imageView = UIImageView(image: UIImage(named: "DouyinCode"))
+        imageView.contentMode = .scaleAspectFit
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(imageView)
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            imageView.topAnchor.constraint(equalTo: container.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 1680.0 / 1125.0)
+        ])
+        return container
     }
 
     private func usagePage() -> SettingsPageController {
@@ -3694,7 +3721,7 @@ extension ReceiverViewController {
                 SettingsSection([.view(self.aboutIdentityCard())]),
                 SettingsSection(CWL("声明"), [
                     .guide(CWL("关于本版本"), icon: ("doc.text.fill", .systemGray),
-                           CWL("本应用由精彩康（抖音：精彩看）基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
+                           CWL("本应用由精彩康（抖音号：K77Z77）基于开源项目 CarWithin（原作者：小米周）二次开发，针对雅迪智能仪表（5 / 6 / 7 寸）做了适配与功能扩展，包名 jingcaikang。原项目版权归原作者所有；本版本仅供学习交流与个人使用，请勿用于商业用途。其他车型请使用原作者的官方版本。骑行中请勿操作手机，注意安全。"))
                 ]),
                 SettingsSection(footer: "Copyright © 2026 xmz28", self.aboutLinks())
             ]
@@ -3717,7 +3744,7 @@ extension ReceiverViewController {
             icon.heightAnchor.constraint(equalTo: icon.widthAnchor)
         ])
         let name = UILabel()
-        name.text = "CarWithin"
+        name.text = (info["CFBundleDisplayName"] as? String) ?? "KCarPlay"
         name.font = .preferredFont(forTextStyle: .title2)
         name.adjustsFontForContentSizeCategory = true
         name.accessibilityTraits.insert(.header)
